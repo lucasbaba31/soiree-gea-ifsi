@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soirée GEA vs IFSI — Vitrine & Caisse</title>
+<meta name="claude:search" content="Interface de soirée étudiante avec un écran de score VS entre le BDE GEA Sharks et le BDE IFSI Auch, sur fond en dégradé bleu et rose dont la séparation se déplace selon les points, et une caisse sur une page séparée pour ajouter des points : 1 verre = 10 points, 1 shooter = 5 points. Score partagé entre appareils. Tableau de score, comptoir de bar, jeu de soirée.">
+<style>
+  @property --p { syntax: '<percentage>'; inherits: false; initial-value: 50%; }
+
+  :root{
+    --blue-dark:#1e3a8a; --blue:#2f5fd0; --blue-light:#8fb0ff;
+    --pink-dark:#9d174d; --pink:#e0457b; --pink-light:#ffb3cf;
+    --bg:#0f1115; --panel:#181b22; --line:#2a2f3a; --text:#ffffff; --muted:#9aa3b2;
+    --danger:#ff4d5e;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;-webkit-font-smoothing:antialiased}
+  button{font:inherit;color:inherit;cursor:pointer;border:0}
+  a{color:inherit}
+  [hidden]{display:none!important}
+
+  /* ---------- ACCÈS PAR CODE ---------- */
+  #gate{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;padding:24px;background:radial-gradient(circle at 25% 50%,rgba(47,95,208,.35),transparent 60%),radial-gradient(circle at 75% 50%,rgba(224,69,123,.35),transparent 60%),var(--bg)}
+  .gate-card{width:100%;max-width:360px;background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:28px 24px;text-align:center;display:flex;flex-direction:column;gap:14px}
+  .gate-card h1{margin:0;font-size:22px;font-weight:900;letter-spacing:.03em}
+  .gate-card p{margin:0;font-size:14px;color:var(--muted)}
+  .gate-card input{font:inherit;font-size:20px;text-align:center;letter-spacing:.12em;padding:14px;border-radius:12px;border:1px solid var(--line);background:var(--bg);color:var(--text)}
+  .gate-card input:focus{outline:2px solid var(--pink-light);outline-offset:2px}
+  .gate-card button{padding:14px;border-radius:12px;background:var(--text);color:var(--bg);font-weight:900;font-size:16px}
+  .gate-err{min-height:1.2em;font-size:14px;color:var(--danger);font-weight:700}
+  .gate-card.shake{animation:tap .4s}
+
+  /* ---------- VITRINE ---------- */
+  #vitrine{
+    position:relative;overflow:hidden;height:100vh;min-height:520px;
+    /* La frontière bleu/rose se déplace selon la part de points de chaque équipe */
+    --p:50%;
+    transition:--p .9s cubic-bezier(.2,.8,.2,1);
+    background:linear-gradient(90deg,
+      var(--blue-dark) 0%,
+      var(--blue) calc(var(--p) * .55),
+      var(--blue-light) calc(var(--p) - 7%),
+      #d7a6ff var(--p),
+      var(--pink-light) calc(var(--p) + 7%),
+      var(--pink) calc(var(--p) + (100% - var(--p)) * .45),
+      var(--pink-dark) 100%);
+  }
+  /* Les deux colonnes ont la même structure et les mêmes hauteurs : logo, nom et score sont alignés */
+  .side{position:absolute;top:0;bottom:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:clamp(12px,3vh,32px);padding:24px;text-align:center;min-width:0}
+  .side.gea{left:0;width:var(--p)}
+  .side.ifsi{right:0;width:calc(100% - var(--p))}
+  .logo-box{height:clamp(120px,26vh,240px);width:100%;display:flex;align-items:center;justify-content:center}
+  .logo{height:100%;width:auto;max-width:90%;object-fit:contain;filter:drop-shadow(0 6px 18px rgba(0,0,0,.35))}
+  .team-name{margin:0;height:clamp(40px,6vw,72px);line-height:clamp(40px,6vw,72px);font-size:clamp(26px,5vw,64px);letter-spacing:.06em;font-weight:900;text-shadow:0 3px 14px rgba(0,0,0,.35);white-space:nowrap}
+  .score{height:clamp(90px,20vw,240px);line-height:clamp(90px,20vw,240px);font-size:clamp(80px,19vw,230px);font-weight:900;font-variant-numeric:tabular-nums;text-shadow:0 6px 24px rgba(0,0,0,.35);transition:transform .25s}
+  .score.bump{transform:scale(1.12)}
+  .vs{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);font-size:clamp(34px,7vw,92px);font-weight:900;letter-spacing:.02em;color:#fff;text-shadow:0 4px 18px rgba(0,0,0,.45);z-index:2;pointer-events:none}
+  .feed{position:absolute;left:0;right:0;bottom:clamp(40px,7vh,72px);text-align:center;font-size:clamp(16px,2vw,24px);font-weight:700;text-shadow:0 2px 10px rgba(0,0,0,.4);z-index:2}
+  .feed:empty{display:none}
+  .feed.flash{animation:flash 1.2s ease}
+  @keyframes flash{0%{opacity:.2}100%{opacity:1}}
+  .to-caisse{position:absolute;right:14px;bottom:14px;z-index:3;font-size:13px;font-weight:700;color:rgba(255,255,255,.75);text-decoration:none;padding:8px 12px;border-radius:999px;background:rgba(0,0,0,.25)}
+
+  /* ---- Animations d'encaissement ---- */
+  .pop{position:absolute;top:45%;transform:translate(-50%,-50%);font-weight:900;font-size:clamp(44px,8vw,120px);color:#fff;text-shadow:0 6px 24px rgba(0,0,0,.45);pointer-events:none;z-index:4;white-space:nowrap;animation:popUp 1.4s ease-out forwards}
+  .pop.big{font-size:clamp(70px,13vw,180px);color:#ffd166;animation-name:popBig}
+  @keyframes popUp{0%{opacity:0;transform:translate(-50%,-20%) scale(.6)}15%{opacity:1;transform:translate(-50%,-60%) scale(1.15)}100%{opacity:0;transform:translate(-50%,-180%) scale(1)}}
+  @keyframes popBig{0%{opacity:0;transform:translate(-50%,-20%) scale(.4) rotate(-8deg)}20%{opacity:1;transform:translate(-50%,-60%) scale(1.35) rotate(3deg)}100%{opacity:0;transform:translate(-50%,-200%) scale(1) rotate(0)}}
+  .spark{position:absolute;top:45%;width:12px;height:12px;border-radius:50%;pointer-events:none;z-index:4;animation:spark 1s ease-out forwards}
+  .spark.gea{background:var(--blue-light)} .spark.ifsi{background:var(--pink-light)}
+  @keyframes spark{0%{opacity:1;transform:translate(-50%,-50%) scale(1)}100%{opacity:0;transform:translate(calc(-50% + var(--dx)),calc(-50% + var(--dy))) scale(.2)}}
+  .logo.hit{animation:hit .5s ease}
+  @keyframes hit{0%,100%{transform:scale(1)}30%{transform:scale(1.12) rotate(-3deg)}60%{transform:scale(.97) rotate(2deg)}}
+  .actions button.tap{animation:tap .35s ease}
+  @keyframes tap{0%{transform:scale(1)}40%{transform:scale(.92)}100%{transform:scale(1)}}
+
+  /* ---------- CAISSE ---------- */
+  #caisse{max-width:760px;margin:0 auto;padding:20px;display:flex;flex-direction:column;gap:18px;min-height:100vh}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+  .card h3{margin:0 0 12px;font-size:14px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);font-weight:700}
+  .totals{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .total{border-radius:12px;padding:14px;text-align:center}
+  .total.gea{background:rgba(47,95,208,.22)} .total.ifsi{background:rgba(224,69,123,.22)}
+  .total .name{font-weight:800;font-size:14px;letter-spacing:.06em}
+  .total.gea .name{color:var(--blue-light)} .total.ifsi .name{color:var(--pink-light)}
+  .total .pts{font-size:44px;font-weight:900;font-variant-numeric:tabular-nums}
+  .picker{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .picker button{padding:20px;border-radius:14px;font-size:20px;font-weight:900;border:2px solid transparent;background:var(--line)}
+  .picker button.gea[aria-pressed="true"]{background:var(--blue);color:#fff;border-color:var(--blue-light)}
+  .picker button.ifsi[aria-pressed="true"]{background:var(--pink);color:#fff;border-color:var(--pink-light)}
+  .actions{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .actions button{padding:26px 14px;border-radius:16px;background:var(--text);color:var(--bg);font-weight:900;font-size:20px;line-height:1.2;transition:transform .08s}
+  .actions button:active{transform:scale(.97)}
+  .actions button:disabled{opacity:.6}
+  .actions button small{display:block;font-size:14px;font-weight:600;opacity:.75;margin-top:6px}
+  .actions button.shot{background:linear-gradient(135deg,#ffd166,#ff7a1a);color:#111}
+  .tools{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:4px}
+  .tools button{padding:14px;border-radius:12px;background:transparent;border:1px solid var(--line);color:var(--muted);font-weight:700}
+  .tools button.danger{color:var(--danger);border-color:rgba(255,77,94,.4)}
+  .tools button.danger.armed{background:var(--danger);color:#111;border-color:var(--danger)}
+  .tools button:disabled{opacity:.4;cursor:not-allowed}
+  ul.log{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+  ul.log li{display:flex;justify-content:space-between;gap:8px;padding:8px 10px;background:var(--bg);border-radius:8px;font-size:14px}
+  ul.log li .t{color:var(--muted);font-variant-numeric:tabular-nums}
+  .empty{color:var(--muted);font-size:14px;margin:0}
+  .pill{display:inline-block;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:800;color:#fff}
+  .pill.gea{background:var(--blue)} .pill.ifsi{background:var(--pink)}
+  .back{align-self:center;font-size:14px;font-weight:700;color:var(--muted);text-decoration:none;padding:10px 16px;border:1px solid var(--line);border-radius:999px}
+  .hint{font-size:13px;color:var(--muted);text-align:center;margin:0}
+
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ========== ACCÈS PAR CODE ========== -->
+<div id="gate" hidden>
+  <form class="gate-card" id="gate-form" autocomplete="off">
+    <h1>Soirée GEA vs IFSI</h1>
+    <p>Entre le code pour accéder à la soirée.</p>
+    <input id="gate-code" type="password" placeholder="Code" aria-label="Code d'accès" required>
+    <button type="submit">Entrer</button>
+    <div class="gate-err" id="gate-err" aria-live="polite"></div>
+  </form>
+</div>
+
+<!-- ========== VITRINE (écran de la soirée) ========== -->
+<section id="vitrine">
+  <div class="side gea">
+    <div class="logo-box"><img class="logo" src="logo-gea.png" alt="BDE GEA Sharks"></div>
+    <h2 class="team-name">GEA</h2>
+    <div class="score" id="s-gea">0</div>
+  </div>
+  <div class="side ifsi">
+    <div class="logo-box"><img class="logo" src="logo-ifsi.png" alt="BDE IFSI Auch"></div>
+    <h2 class="team-name">IFSI</h2>
+    <div class="score" id="s-ifsi">0</div>
+  </div>
+  <div class="vs" aria-hidden="true">VS</div>
+  <div class="feed" id="feed" aria-live="polite"></div>
+  <a class="to-caisse" href="#caisse">Caisse →</a>
+</section>
+
+<!-- ========== CAISSE (page séparée, #caisse) ========== -->
+<section id="caisse" hidden>
+
+  <div class="card">
+    <h3>Score en direct</h3>
+    <div class="totals">
+      <div class="total gea"><div class="name">GEA</div><div class="pts" id="c-gea">0</div></div>
+      <div class="total ifsi"><div class="name">IFSI</div><div class="pts" id="c-ifsi">0</div></div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Équipe servie</h3>
+    <div class="picker" role="group" aria-label="Équipe">
+      <button class="gea" data-team="gea" aria-pressed="true">GEA</button>
+      <button class="ifsi" data-team="ifsi" aria-pressed="false">IFSI</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Encaisser</h3>
+    <div class="actions">
+      <button id="btn-verre" type="button">+1 verre<small>10 points</small></button>
+      <button id="btn-shot" class="shot" type="button">+1 shooter<small>5 points</small></button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3>Historique</h3>
+    <ul class="log" id="log"></ul>
+    <p class="empty" id="log-empty">Aucune commande pour le moment.</p>
+  </div>
+
+  <div class="tools">
+    <button id="btn-undo" type="button">Annuler la dernière</button>
+    <button id="btn-reset" type="button" class="danger">Remise à zéro</button>
+  </div>
+  <p class="gate-err" id="net-err" aria-live="polite"></p>
+  <p class="hint">Les scores sont partagés entre tous les appareils ouverts sur cette soirée.</p>
+  <a class="back" href="#vitrine">← Retour à l'écran vitrine</a>
+</section>
+
+<script>
+(function(){
+  var API = '/api/state';
+  var CODE_HASH = '489219e0aa50215c4b62f68cc4d78785d7f57bdf7bd314b4ed8355dacd44f5bb';
+  var CODE_KEY = 'soiree-code-v1';
+  var PTS = { verre: 10, shooter: 5 };
+  var LABEL = { verre: '1 verre', shooter: '1 shooter' };
+  var POLL_MS = 2000;
+
+  var team = 'gea';
+  var state = { gea: 0, ifsi: 0, log: [] };
+  var lastSig = '', lastTs = 0, firstRender = true;
+  var resetArmed = false, resetTimer = null;
+
+  function $(id){ return document.getElementById(id); }
+  function name(t){ return t === 'gea' ? 'GEA' : 'IFSI'; }
+  function hhmm(ts){ var d = new Date(ts); return ('0'+d.getHours()).slice(-2)+':'+('0'+d.getMinutes()).slice(-2); }
+
+  function norm(s){
+    return { gea: s.gea || 0, ifsi: s.ifsi || 0, log: Array.isArray(s.log) ? s.log : [] };
+  }
+
+  /* ---- Code d'accès (mémorisé dans ce navigateur) ---- */
+  function getCode(){ try { return localStorage.getItem(CODE_KEY) || ''; } catch(e){ return ''; } }
+  function setCode(c){ try { localStorage.setItem(CODE_KEY, c); } catch(e){} }
+  function clearCode(){ try { localStorage.removeItem(CODE_KEY); } catch(e){} }
+
+  function sha256Hex(text){
+    var data = new TextEncoder().encode(text);
+    return crypto.subtle.digest('SHA-256', data).then(function(buf){
+      return Array.prototype.map.call(new Uint8Array(buf), function(b){
+        return ('0' + b.toString(16)).slice(-2);
+      }).join('');
+    });
+  }
+
+  function showGate(msg){
+    $('gate').hidden = false;
+    $('gate-err').textContent = msg || '';
+    setTimeout(function(){ $('gate-code').focus(); }, 50);
+  }
+  function hideGate(){ $('gate').hidden = true; }
+
+  $('gate-form').addEventListener('submit', function(ev){
+    ev.preventDefault();
+    var code = $('gate-code').value.trim();
+    if (!code) return;
+    sha256Hex(code).then(function(h){
+      if (h === CODE_HASH) {
+        setCode(code);
+        $('gate-err').textContent = '';
+        $('gate-code').value = '';
+        hideGate();
+        fetchState();
+      } else {
+        $('gate-err').textContent = 'Code incorrect';
+        var card = document.querySelector('.gate-card');
+        card.classList.remove('shake'); void card.offsetWidth; card.classList.add('shake');
+        $('gate-code').select();
+      }
+    });
+  });
+
+  /* ---- Lecture du score partagé ---- */
+  function fetchState(){
+    return fetch(API, { cache: 'no-store' })
+      .then(function(r){ if (!r.ok) throw new Error('http ' + r.status); return r.json(); })
+      .then(function(s){ state = norm(s); renderAll(); $('net-err').textContent = ''; })
+      .catch(function(){ $('net-err').textContent = 'Connexion au score impossible, nouvel essai…'; });
+  }
+
+  /* ---- Envoi d'une action (ajout, annulation, remise à zéro) ---- */
+  function send(body){
+    body.code = getCode();
+    return fetch(API, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function(r){
+      if (r.status === 401) {
+        clearCode();
+        showGate('Code incorrect ou expiré, entre-le à nouveau');
+        throw { auth: true };
+      }
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.json();
+    }).then(function(s){
+      state = norm(s);
+      renderAll();
+      $('net-err').textContent = '';
+    }).catch(function(err){
+      if (!(err && err.auth)) $('net-err').textContent = 'Action non enregistrée, vérifie la connexion et réessaie';
+    });
+  }
+
+  /* ---- Vitrine ---- */
+  function spawn(e){
+    var vit = $('vitrine');
+    var isShot = e.kind === 'shooter';
+    var x = e.team === 'gea' ? 'calc(var(--p) / 2)' : 'calc(var(--p) + (100% - var(--p)) / 2)';
+
+    var el = document.createElement('div');
+    el.className = 'pop ' + e.team + (isShot ? ' big' : '');
+    el.textContent = '+' + e.pts;
+    el.style.left = x;
+    vit.appendChild(el);
+    setTimeout(function(){ el.remove(); }, 1500);
+
+    if (isShot) {
+      for (var k = 0; k < 14; k++) {
+        var sp = document.createElement('span');
+        sp.className = 'spark ' + e.team;
+        var a = Math.random() * Math.PI * 2, d = 120 + Math.random() * 180;
+        sp.style.left = x;
+        sp.style.setProperty('--dx', (Math.cos(a) * d).toFixed(0) + 'px');
+        sp.style.setProperty('--dy', (Math.sin(a) * d).toFixed(0) + 'px');
+        vit.appendChild(sp);
+        setTimeout(function(s){ return function(){ s.remove(); }; }(sp), 1000);
+      }
+    }
+
+    var logo = vit.querySelector('.side.' + e.team + ' .logo');
+    if (logo) { logo.classList.remove('hit'); void logo.offsetWidth; logo.classList.add('hit'); }
+  }
+
+  function renderVitrine(){
+    var g = state.gea, i = state.ifsi;
+    var last = state.log[state.log.length - 1];
+    var lastNow = last ? last.ts : 0;
+    var sig = g + '-' + i + '-' + lastNow + '-' + state.log.length;
+    if (sig === lastSig) return;
+    var first = firstRender;
+    firstRender = false;
+    // Animation seulement pour un point nouvellement ajouté (pas au chargement, ni pour une annulation)
+    var added = !first && last && lastNow > lastTs;
+    lastTs = lastNow;
+    lastSig = sig;
+
+    $('s-gea').textContent = g;
+    $('s-ifsi').textContent = i;
+
+    // La frontière se place selon la part de points : 50% à égalité, bornée entre 15% et 85%
+    var total = g + i;
+    var p = total ? Math.round(g / total * 100) : 50;
+    p = Math.min(85, Math.max(15, p));
+    $('vitrine').style.setProperty('--p', p + '%');
+
+    $('feed').textContent = last ? name(last.team) + ' · ' + LABEL[last.kind] + ' (+' + last.pts + ' pts)' : '';
+
+    if (added) spawn(last);
+
+    if (!first) {
+      ['s-gea','s-ifsi'].forEach(function(id){
+        var el = $(id); el.classList.remove('bump'); void el.offsetWidth; el.classList.add('bump');
+        setTimeout(function(){ el.classList.remove('bump'); }, 260);
+      });
+      $('feed').classList.remove('flash'); void $('feed').offsetWidth; $('feed').classList.add('flash');
+    }
+  }
+
+  /* ---- Caisse ---- */
+  function renderCaisse(){
+    $('c-gea').textContent = state.gea;
+    $('c-ifsi').textContent = state.ifsi;
+
+    var log = $('log'); log.innerHTML = '';
+    var recent = state.log.slice(-12).reverse();
+    recent.forEach(function(e){
+      var li = document.createElement('li');
+      var left = document.createElement('span');
+      var pill = document.createElement('span'); pill.className = 'pill ' + e.team; pill.textContent = name(e.team);
+      left.appendChild(pill);
+      left.appendChild(document.createTextNode(' ' + LABEL[e.kind] + ' · +' + e.pts));
+      var t = document.createElement('span'); t.className = 't'; t.textContent = hhmm(e.ts);
+      li.appendChild(left); li.appendChild(t); log.appendChild(li);
+    });
+    $('log-empty').hidden = recent.length > 0;
+    $('btn-undo').disabled = state.log.length === 0;
+  }
+
+  function renderAll(){ renderVitrine(); renderCaisse(); }
+
+  function setTeam(t){
+    team = t;
+    document.querySelectorAll('[data-team]').forEach(function(b){
+      b.setAttribute('aria-pressed', String(b.getAttribute('data-team') === t));
+    });
+  }
+
+  function tapButton(id){
+    var btn = $(id);
+    btn.classList.remove('tap'); void btn.offsetWidth; btn.classList.add('tap');
+  }
+
+  function add(kind){
+    tapButton(kind === 'verre' ? 'btn-verre' : 'btn-shot');
+    send({ action: 'add', team: team, kind: kind });
+  }
+
+  function undo(){ send({ action: 'undo' }); }
+
+  function resetClick(){
+    var btn = $('btn-reset');
+    if (!resetArmed) {
+      resetArmed = true;
+      btn.classList.add('armed');
+      btn.textContent = 'Cliquer encore pour confirmer';
+      clearTimeout(resetTimer);
+      resetTimer = setTimeout(disarmReset, 3000);
+      return;
+    }
+    clearTimeout(resetTimer);
+    disarmReset();
+    send({ action: 'reset' });
+  }
+  function disarmReset(){
+    resetArmed = false;
+    var btn = $('btn-reset');
+    btn.classList.remove('armed');
+    btn.textContent = 'Remise à zéro';
+  }
+
+  /* ---- Pages : #vitrine ou #caisse ---- */
+  function route(){
+    var onCaisse = location.hash === '#caisse';
+    $('vitrine').hidden = onCaisse;
+    $('caisse').hidden = !onCaisse;
+    if (onCaisse) renderCaisse();
+  }
+  window.addEventListener('hashchange', route);
+
+  /* ---- Événements ---- */
+  document.querySelectorAll('[data-team]').forEach(function(b){
+    b.addEventListener('click', function(){ setTeam(b.getAttribute('data-team')); });
+  });
+  $('btn-verre').addEventListener('click', function(){ add('verre'); });
+  $('btn-shot').addEventListener('click', function(){ add('shooter'); });
+  $('btn-undo').addEventListener('click', undo);
+  $('btn-reset').addEventListener('click', resetClick);
+
+  /* ---- Démarrage ---- */
+  route();
+  if (getCode()) { hideGate(); } else { showGate(''); }
+  fetchState();
+  setInterval(fetchState, POLL_MS);
+})();
+</script>
+</body>
+</html>
